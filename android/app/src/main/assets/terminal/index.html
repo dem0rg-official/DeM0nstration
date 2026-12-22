@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="xterm.min.css" />
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #182030;
+      --fg: #e6ecf5;
+      --accent: #67d1ff;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .bar {
+      display: flex;
+      gap: 6px;
+      padding: 6px 8px;
+      overflow-x: auto;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .bar::-webkit-scrollbar { display: none; }
+    .k {
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06);
+      color: var(--fg);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .k:active { background: var(--accent); color: #001c29; }
+    .k.accent { border-color: var(--accent); color: var(--accent); }
+    #term {
+      flex: 1;
+      min-height: 0;
+      padding: 6px;
+      background: var(--bg);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <button class="k" data-seq="\x1b">Esc</button>
+      <button class="k" data-seq="\t">Tab</button>
+      <button class="k" data-seq="\x03">Ctrl+C</button>
+      <button class="k" data-seq="\x04">Ctrl+D</button>
+      <button class="k" data-seq="\x1a">Ctrl+Z</button>
+      <button class="k" data-seq="\x0c">Ctrl+L</button>
+      <button class="k" data-seq="\x1b[A">↑</button>
+      <button class="k" data-seq="\x1b[B">↓</button>
+      <button class="k" data-seq="\x1b[D">←</button>
+      <button class="k" data-seq="\x1b[C">→</button>
+      <button class="k accent" id="reconnect-btn">↻</button>
+    </div>
+    <div id="term"></div>
+  </div>
+
+  <script src="xterm.min.js"></script>
+  <script src="addon-fit.min.js"></script>
+  <script>
+    (function () {
+      const q = new URLSearchParams(location.search);
+      const bg = q.get("bg") || "#0b0e14";
+      const fg = q.get("fg") || "#e6ecf5";
+      const accent = q.get("accent") || "#67d1ff";
+      const surface = q.get("surface") || "#182030";
+      const fontSize = Math.max(10, Math.min(20, parseInt(q.get("fontSize") || "13", 10) || 13));
+
+      const root = document.documentElement.style;
+      root.setProperty("--bg", bg);
+      root.setProperty("--fg", fg);
+      root.setProperty("--accent", accent);
+      root.setProperty("--surface", surface);
+
+      const term = new window.Terminal({
+        cursorBlink: true,
+        fontSize: fontSize,
+        fontFamily: 'monospace',
+        theme: {
+          background: bg,
+          foreground: fg,
+          cursor: accent,
+          selectionBackground: "rgba(103, 209, 255, 0.30)",
+        },
+      });
+      const fitAddon = new window.FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.open(document.getElementById("term"));
+
+      function doFit() {
+        try {
+          fitAddon.fit();
+          if (window.AndroidTerm) {
+            window.AndroidTerm.onResize(term.cols || 80, term.rows || 24);
+          }
+        } catch (_) {}
+      }
+
+      term.onData((data) => {
+        if (window.AndroidTerm) {
+          window.AndroidTerm.onInput(data);
+        }
+      });
+
+      document.querySelectorAll("[data-seq]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const seq = btn.dataset.seq
+            .replace(/\\x1b/g, "\x1b")
+            .replace(/\\x03/g, "\x03")
+            .replace(/\\x04/g, "\x04")
+            .replace(/\\x1a/g, "\x1a")
+            .replace(/\\x0c/g, "\x0c")
+            .replace(/\\t/g, "\t");
+          if (window.AndroidTerm) window.AndroidTerm.onInput(seq);
+          term.focus();
+        });
+      });
+
+      document.getElementById("reconnect-btn").addEventListener("click", () => {
+        term.reset();
+        if (window.AndroidTerm) window.AndroidTerm.onReconnect(term.cols || 80, term.rows || 24);
+      });
+
+      window.onPtyBase64 = function (b64) {
+        try {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          term.write(new TextDecoder("utf-8").decode(bytes));
+        } catch (_) {}
+      };
+
+      window.onPtyStatus = function (msg) {
+        term.write("\r\n\x1b[33m[" + msg + "]\x1b[0m\r\n");
+      };
+
+      window.addEventListener("resize", () => setTimeout(doFit, 60));
+      setTimeout(() => {
+        doFit();
+        if (window.AndroidTerm) {
+          window.AndroidTerm.onReady(term.cols || 80, term.rows || 24);
+        }
+      }, 80);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>DeM0nstration</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/vendor/xterm.min.css" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- Экран авторизации -->
+  <section id="login-view" class="login-view hidden">
+    <div class="login-card">
+      <div class="login-logo">
+        <img src="/static/icon.svg" alt="DeM0nstration" width="52" height="52" />
+        <div>
+          <h1>DeM0nstration</h1>
+          <p id="login-host" class="muted">Подключение к Arch Linux</p>
+        </div>
+      </div>
+      <form id="login-form">
+        <label for="login-password">Пароль доступа</label>
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="Введите пароль..." required />
+        <p id="login-error" class="error-text hidden"></p>
+        <button type="submit" class="btn primary full">Войти</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Основной интерфейс -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="" width="24" height="24" />
+        <div>
+          <span class="brand-name" id="host-title">DeM0nstration</span>
+          <span class="brand-meta" id="backend-meta">wayland</span>
+        </div>
+      </div>
+      <button id="logout-btn" class="btn ghost sm" title="Выйти">Выйти</button>
+    </header>
+
+    <main class="main-content">
+      <!-- Вкладка 1: Трансляция экрана -->
+      <section id="tab-screen" class="tab-pane active">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="Режим сети">
+            <button id="mode-lan" class="seg-btn active" data-mode="lan">LAN — максимум</button>
+            <button id="mode-wan" class="seg-btn" data-mode="wan">WAN — экономия</button>
+          </div>
+          <div class="toolbar-right">
+            <span id="stream-stats" class="badge">0 FPS</span>
+            <button id="stream-pause-btn" class="btn ghost sm">Пауза</button>
+            <button id="stream-fs-btn" class="btn ghost sm">⛶</button>
+          </div>
+        </div>
+        <div id="screen-stage" class="screen-stage">
+          <img id="screen-img" alt="Трансляция экрана" />
+          <div id="screen-status" class="screen-status">Подключение к экрану...</div>
+        </div>
+        <div class="mini-pad-wrap">
+          <div id="mini-touchpad" class="touchpad mini">
+            <span>Мини-тачпад (тап = ЛКМ, 2 пальца = ПКМ / скролл)</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Вкладка 2: Тачпад и виртуальная клавиатура -->
+      <section id="tab-input" class="tab-pane">
+        <div class="toolbar compact">
+          <span class="muted">Чувствительность</span>
+          <input id="sensitivity-slider" type="range" min="0.5" max="3.0" step="0.1" value="1.5" />
+          <span id="sensitivity-val" class="badge">1.5x</span>
+        </div>
+
+        <div id="main-touchpad" class="touchpad main">
+          <span>Тачпад</span>
+          <small>1 палец — курсор / тап = ЛКМ • 2 пальца — скролл / тап = ПКМ • удержание = ПКМ</small>
+        </div>
+
+        <div class="mouse-buttons">
+          <button class="btn surface" data-mouse="left">ЛКМ</button>
+          <button class="btn surface" data-mouse="middle">СКМ</button>
+          <button class="btn surface" data-mouse="right">ПКМ</button>
+        </div>
+
+        <div class="text-send-row">
+          <input id="text-input" type="text" placeholder="Ввести текст с клавиатуры телефона..." autocomplete="off" />
+          <button id="text-send-btn" class="btn primary">Отправить</button>
+        </div>
+
+        <div class="kbd-section">
+          <div class="kbd-row">
+            <button class="key mod" data-mod="Ctrl">Ctrl</button>
+            <button class="key mod" data-mod="Alt">Alt</button>
+            <button class="key mod" data-mod="Super">Super</button>
+            <button class="key mod" data-mod="Shift">Shift</button>
+          </div>
+          <div class="kbd-row">
+            <button class="key" data-key="Esc">Esc</button>
+            <button class="key" data-key="Tab">Tab</button>
+            <button class="key" data-key="Backspace">⌫</button>
+            <button class="key" data-key="Delete">Del</button>
+            <button class="key accent" data-key="Enter">Enter ↵</button>
+          </div>
+          <div class="kbd-row">
+            <button class="key" data-key="Home">Home</button>
+            <button class="key" data-key="ArrowUp">↑</button>
+            <button class="key" data-key="End">End</button>
+            <button class="key" data-key="PageUp">PgUp</button>
+            <button class="key" data-key="VolumeUp">🔊</button>
+          </div>
+          <div class="kbd-row">
+            <button class="key" data-key="ArrowLeft">←</button>
+            <button class="key" data-key="ArrowDown">↓</button>
+            <button class="key" data-key="ArrowRight">→</button>
+            <button class="key" data-key="PageDown">PgDn</button>
+            <button class="key" data-key="VolumeDown">🔉</button>
+          </div>
+          <div class="kbd-row">
+            <button class="key" data-key="Space">Пробел</button>
+            <button class="key" data-key="VolumeMute">🔇</button>
+            <button class="key" data-key="MediaPlayPause">⏯</button>
+            <button class="key" data-key="PrintScreen">PrtSc</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Вкладка 3: Терминал (xterm.js + PTY) -->
+      <section id="tab-terminal" class="tab-pane">
+        <div class="term-shortcuts">
+          <button class="key sm" data-term="\x1b">Esc</button>
+          <button class="key sm" data-term="\t">Tab</button>
+          <button class="key sm" data-term="\x03">Ctrl+C</button>
+          <button class="key sm" data-term="\x04">Ctrl+D</button>
+          <button class="key sm" data-term="\x1a">Ctrl+Z</button>
+          <button class="key sm" data-term="\x0c">Ctrl+L</button>
+          <button class="key sm" data-term="\x1b[A">↑</button>
+          <button class="key sm" data-term="\x1b[B">↓</button>
+          <button class="key sm" data-term="\x1b[D">←</button>
+          <button class="key sm" data-term="\x1b[C">→</button>
+          <button id="term-reconnect-btn" class="key sm accent">↻</button>
+        </div>
+        <div id="terminal-container" class="terminal-container"></div>
+      </section>
+
+      <!-- Вкладка 4: Системные логи (journalctl) -->
+      <section id="tab-logs" class="tab-pane">
+        <div class="logs-controls">
+          <select id="logs-scope">
+            <option value="system">Система</option>
+            <option value="user">Пользователь (--user)</option>
+          </select>
+          <select id="logs-priority">
+            <option value="">Все уровни</option>
+            <option value="4">Warning+</option>
+            <option value="3">Error+</option>
+          </select>
+          <input id="logs-unit" type="text" placeholder="Unit (напр. sshd)" />
+          <button id="logs-apply-btn" class="btn primary sm">Применить</button>
+          <button id="logs-pause-btn" class="btn ghost sm">Пауза</button>
+          <button id="logs-clear-btn" class="btn ghost sm">Очистить</button>
+        </div>
+        <pre id="logs-output" class="logs-output"></pre>
+      </section>
+
+      <!-- Вкладка 5: Быстрые действия и скрипты -->
+      <section id="tab-actions" class="tab-pane">
+        <div class="actions-header">
+          <h2>Быстрые действия</h2>
+          <button id="actions-reload-btn" class="btn ghost sm">Обновить</button>
+        </div>
+        <div id="actions-grid" class="actions-grid"></div>
+        <div class="action-console-wrap">
+          <div class="action-console-title">Вывод команды</div>
+          <pre id="action-output" class="action-output">Выберите действие выше...</pre>
+        </div>
+      </section>
+    </main>
+
+    <!-- Нижняя навигация -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="screen"><span>🖥</span><small>Экран</small></button>
+      <button class="nav-btn" data-tab="input"><span>⌨️</span><small>Ввод</small></button>
+      <button class="nav-btn" data-tab="terminal"><span>❯_</span><small>Терминал</small></button>
+      <button class="nav-btn" data-tab="logs"><span>📜</span><small>Логи</small></button>
+      <button class="nav-btn" data-tab="actions"><span>⚡</span><small>Действия</small></button>
+    </nav>
+  </div>
+
+  <!-- Модальное окно ввода пароля Sudo -->
+  <div id="sudo-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Подтверждение Sudo</h3>
+      <p id="sudo-action-desc" class="muted">Для выполнения команды требуется пароль администратора.</p>
+      <form id="sudo-form">
+        <input id="sudo-password-input" type="password" placeholder="Пароль sudo..." autocomplete="off" required />
+        <div class="modal-actions">
+          <button type="button" id="sudo-cancel-btn" class="btn ghost">Отмена</button>
+          <button type="submit" class="btn primary">Выполнить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/vendor/xterm.min.js"></script>
+  <script src="/static/vendor/addon-fit.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

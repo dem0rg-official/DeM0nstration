@@ -1,0 +1,22 @@
+[package]
+name = "archremote_core"
+version = "1.0.0"
+edition = "2021"
+description = "Fast Rust native core for ArchRemote Android app (touchpad physics, protocol, stream telemetry, JNI)"
+
+[lib]
+name = "archremote_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+android = ["dep:jni"]
+
+[dependencies]
+jni = { version = "0.21", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

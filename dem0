@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# DeM0nstration — единая точка управления серверной частью на ПК.
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/lib/common.sh"
+cd "$PROJECT_DIR"
+
+usage() {
+  cat <<USAGE
+DeM0nstration — управление ПК-сервером
+
+Использование: ./dem0 <команда>
+
+  install [--lan|--wan]  Полная автоматическая установка (пакеты, права, окружение, пароль, сеть, служба)
+  uninstall              Удалить службу, правила udev, .venv и сертификаты (исходники и config.yaml остаются)
+  enable | disable       Включить (автозапуск + старт) / выключить службу и закрыть внешний доступ
+  start | stop | restart Управление службой
+  status                 Статус службы и адреса подключения
+  logs                   Логи службы в реальном времени
+  info                   Данные для подключения телефона (адреса, MAC, строка импорта, QR)
+  password               Задать/сменить пароль доступа
+  cert                   Перевыпустить локальный TLS-сертификат
+  build-apk [--setup]    Собрать Android-приложение (DeM0nstration.apk)
+USAGE
+}
+
+cmd_install() {
+  local net_mode="${DEM0_NET:-}"
+  for a in "$@"; do case "$a" in --lan) net_mode=lan;; --wan) net_mode=wan;; esac; done
+  detect_distro
+  info "Установка DeM0nstration ($DISTRO_ID, $( is_wayland && echo Wayland || echo X11 ))"
+
+  info "1/7 Системные пакеты..."
+  install_system_packages
+  ok "Пакеты готовы."
+
+  info "2/7 Права на /dev/uinput (виртуальные мышь и клавиатура)..."
+  sudo groupadd -f uinput
+  local relogin=0
+  if ! id -nG "$USER" | grep -qw uinput; then sudo usermod -aG uinput "$USER"; relogin=1; fi
+  sudo cp "$PROJECT_DIR/packaging/99-uinput-dem0nstration.rules" "$UDEV_DST"
+  echo uinput | sudo tee "$MODLOAD_DST" >/dev/null
+  sudo modprobe uinput 2>/dev/null || true
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --subsystem-match=misc --attr-match=name=uinput 2>/dev/null || true
+  if have setfacl && [[ -e /dev/uinput ]]; then sudo setfacl -m "u:${USER}:rw" /dev/uinput || true; fi
+  ok "Права настроены."
+
+  info "3/7 Wake-on-LAN..."
+  detect_network
+  if [[ -n "$NET_IFACE" ]] && have ethtool; then
+    if sudo ethtool -s "$NET_IFACE" wol g 2>/dev/null; then ok "WOL включён на $NET_IFACE (MAC $MAC_ADDR)."
+    else warn "WOL не включился на $NET_IFACE (Wi-Fi или выключен в BIOS)."; fi
+  else warn "Физический сетевой интерфейс не найден — WOL пропущен."; fi
+
+  info "4/7 Python-окружение..."
+  ensure_venv
+  ok "Зависимости установлены."
+
+  info "5/7 Пароль доступа..."
+  ensure_config
+  if ! "$VENV_PY" -c "import sys; from server.config import load_config; sys.exit(0 if load_config().get('auth',{}).get('password_hash') else 1)"; then
+    "$VENV_PY" -m server.cli set-password
+  else ok "Пароль уже задан (сменить: ./dem0 password)."; fi
+
+  info "6/7 Сеть..."
+  if [[ -z "$net_mode" ]]; then
+    echo "  1) LAN + WAN через Tailscale Funnel (на телефоне VPN не нужен) [рекомендуется]"
+    echo "  2) Только локальная сеть"
+    read -r -p "Вариант [1/2, по умолчанию 1]: " c; [[ "${c:-1}" == 2 ]] && net_mode=lan || net_mode=wan
+  fi
+  [[ -f certs/cert.pem && -f certs/key.pem ]] || "$VENV_PY" -m server.cli gen-cert
+  firewall_open
+  if [[ "$net_mode" == wan ]]; then
+    if ! have tailscale; then
+      [[ "$DISTRO_FAMILY" == arch ]] && sudo pacman -S --needed --noconfirm tailscale \
+        || warn "Установите Tailscale: https://tailscale.com/download — затем ./dem0 install --wan"
+    fi
+    if have tailscale; then
+      sudo systemctl enable --now tailscaled
+      tailscale status >/dev/null 2>&1 || { info "Авторизация Tailscale (откройте ссылку)..."; sudo tailscale up; }
+      if sudo tailscale funnel --bg "https+insecure://127.0.0.1:$PORT"; then export WAN_FORCE=1
+      else warn "Funnel не включился — включите его в консоли Tailscale и повторите ./dem0 install --wan."; fi
+    fi
+  fi
+
+  info "7/7 Фоновая служба..."
+  service_install
+  systemctl --user enable --now "$SERVICE_NAME"
+  ok "Служба запущена и добавлена в автозапуск."
+  echo; print_connection_info
+  [[ "$relogin" == 1 ]] && warn "Вы добавлены в группу uinput — перелогиньтесь, чтобы права сохранились после перезагрузки."
+  echo "Управление: ./dem0 status | logs | disable | uninstall"
+}
+
+firewall_open() {
+  if have ufw && systemctl is-active --quiet ufw 2>/dev/null; then
+    sudo ufw allow "$PORT/tcp" comment "DeM0nstration" >/dev/null || true
+  elif have firewall-cmd && systemctl is-active --quiet firewalld 2>/dev/null; then
+    sudo firewall-cmd --permanent --add-port="$PORT/tcp" >/dev/null && sudo firewall-cmd --reload >/dev/null || true
+  fi
+}
+firewall_close() {
+  if have ufw && systemctl is-active --quiet ufw 2>/dev/null; then
+    sudo ufw delete allow "$PORT/tcp" >/dev/null 2>&1 || true
+  elif have firewall-cmd && systemctl is-active --quiet firewalld 2>/dev/null; then
+    sudo firewall-cmd --permanent --remove-port="$PORT/tcp" >/dev/null 2>&1 && sudo firewall-cmd --reload >/dev/null || true
+  fi
+}
+
+cmd_enable() {
+  ensure_config; service_install
+  systemctl --user enable --now "$SERVICE_NAME"
+  firewall_open
+  ok "Служба включена."
+}
+
+cmd_disable() {
+  systemctl --user disable --now "$SERVICE_NAME" 2>/dev/null || true
+  if have tailscale && systemctl is-active --quiet tailscaled 2>/dev/null; then
+    sudo tailscale funnel --https=443 off 2>/dev/null || sudo tailscale funnel reset 2>/dev/null || true
+  fi
+  firewall_close
+  ok "Служба остановлена, внешний доступ закрыт. Включить: ./dem0 enable"
+}
+
+cmd_uninstall() {
+  cmd_disable
+  rm -f "$USER_SYSTEMD_DIR/$SERVICE_NAME" "$USER_SYSTEMD_DIR/$LEGACY_SERVICE"
+  systemctl --user daemon-reload 2>/dev/null || true
+  sudo rm -f "$UDEV_DST" "$MODLOAD_DST"
+  sudo udevadm control --reload-rules 2>/dev/null || true
+  rm -rf "$PROJECT_DIR/.venv" "$PROJECT_DIR/certs"
+  ok "Удалено. Исходники и config.yaml сохранены; пакеты системы не трогались."
+}
+
+cmd_status() {
+  systemctl --user status "$SERVICE_NAME" --no-pager || true
+  echo; print_connection_info
+}
+
+case "${1:-help}" in
+  install)   shift; cmd_install "$@" ;;
+  uninstall) cmd_uninstall ;;
+  enable)    cmd_enable ;;
+  disable)   cmd_disable ;;
+  start|stop|restart) systemctl --user "$1" "$SERVICE_NAME" ;;
+  status)    cmd_status ;;
+  logs)      journalctl --user -u "$SERVICE_NAME" -f ;;
+  info)      print_connection_info ;;
+  password)  "$VENV_PY" -m server.cli set-password ;;
+  cert)      "$VENV_PY" -m server.cli gen-cert && systemctl --user restart "$SERVICE_NAME" 2>/dev/null || true ;;
+  build-apk) shift; exec "$PROJECT_DIR/scripts/build-apk.sh" "$@" ;;
+  *)         usage ;;
+esac

@@ -1,0 +1,57 @@
+# Шаблон конфигурации. ./dem0 install копирует его в config.yaml (файл в .gitignore).
+# {PROJECT_ROOT} подставляется автоматически.
+server:
+  host: 0.0.0.0
+  port: 8765
+  tls_cert: "{PROJECT_ROOT}/certs/cert.pem"
+  tls_key: "{PROJECT_ROOT}/certs/key.pem"
+auth:
+  password_hash: ""
+  jwt_secret: ""
+  token_ttl_hours: 168
+stream:
+  backend: auto
+  presets:
+    lan:
+      label: LAN — максимум
+      fps: 60
+      scale: 0.9
+      quality: 78
+    wan:
+      label: WAN — экономия
+      fps: 15
+      scale: 0.55
+      quality: 42
+input:
+  backend: auto
+actions:
+- id: lock
+  name: Блокировка
+  icon: lock
+  command: loginctl lock-session
+  requires_sudo: false
+  confirm: false
+- id: suspend
+  name: Спящий режим
+  icon: suspend
+  command: systemctl suspend
+  requires_sudo: false
+  confirm: true
+- id: reboot
+  name: Перезагрузка
+  icon: reboot
+  command: systemctl reboot
+  requires_sudo: true
+  confirm: true
+- id: poweroff
+  name: Выключение
+  icon: poweroff
+  command: systemctl poweroff
+  requires_sudo: true
+  confirm: true
+- id: sys_stats
+  name: Статус системы
+  icon: stats
+  command: "{PROJECT_ROOT}/scripts/sys-status.sh"
+  requires_sudo: false
+  confirm: false
